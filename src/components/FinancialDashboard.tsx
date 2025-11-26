@@ -2,76 +2,43 @@ import { useState, useEffect } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Plus, Calendar, TrendingUp, TrendingDown, DollarSign } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Plus, Calendar, TrendingUp, TrendingDown, DollarSign, AlertCircle, Loader2 } from 'lucide-react';
 import YearTabs from './YearTabs';
 import MonthTabs from './MonthTabs';
 import IncomeSection from './IncomeSection';
 import ExpenseSheet from './ExpenseSheet';
 import ChartsSection from './ChartsSection';
 import CategoryManager from './CategoryManager';
-import { Transaction, Category, MonthlyData } from '@/types/financial';
+import { MonthlyData } from '@/types/financial';
+import { useCategories } from '@/hooks/useCategories';
+import { useTransactions } from '@/hooks/useTransactions';
 
 export default function FinancialDashboard() {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [monthlyData, setMonthlyData] = useState<MonthlyData | null>(null);
   const [showCategoryManager, setShowCategoryManager] = useState(false);
 
-  // Mock data for development - Replace with Supabase calls
-  useEffect(() => {
-    const mockCategories: Category[] = [
-      { id: '1', name: 'Salário', type: 'income', color: '#10B981' },
-      { id: '2', name: 'Freelance', type: 'income', color: '#059669' },
-      { id: '3', name: 'Alimentação', type: 'expense', color: '#EF4444' },
-      { id: '4', name: 'Transporte', type: 'expense', color: '#F97316' },
-      { id: '5', name: 'Moradia', type: 'expense', color: '#8B5CF6' },
-    ];
+  const { categories, loading: categoriesLoading, error: categoriesError } = useCategories();
+  const { 
+    transactions, 
+    loading: transactionsLoading, 
+    error: transactionsError,
+    addTransaction,
+    updateTransaction,
+    deleteTransaction
+  } = useTransactions(selectedYear, selectedMonth);
 
-    const mockTransactions: Transaction[] = [
-      {
-        id: '1',
-        type: 'income',
-        amount: 5000,
-        category_id: '1',
-        description: 'Salário mensal',
-        date: `${selectedYear}-${selectedMonth.toString().padStart(2, '0')}-01`
-      },
-      {
-        id: '2',
-        type: 'expense',
-        amount: 800,
-        category_id: '3',
-        description: 'Supermercado',
-        date: `${selectedYear}-${selectedMonth.toString().padStart(2, '0')}-05`
-      },
-      {
-        id: '3',
-        type: 'expense',
-        amount: 1200,
-        category_id: '5',
-        description: 'Aluguel',
-        date: `${selectedYear}-${selectedMonth.toString().padStart(2, '0')}-10`
-      }
-    ];
-
-    setCategories(mockCategories);
-    setTransactions(mockTransactions);
-  }, [selectedYear, selectedMonth]);
+  const loading = categoriesLoading || transactionsLoading;
+  const error = categoriesError || transactionsError;
 
   useEffect(() => {
-    const monthTransactions = transactions.filter(t => {
-      const transactionDate = new Date(t.date);
-      return transactionDate.getFullYear() === selectedYear && 
-             transactionDate.getMonth() + 1 === selectedMonth;
-    });
-
-    const totalIncome = monthTransactions
+    const totalIncome = transactions
       .filter(t => t.type === 'income')
       .reduce((sum, t) => sum + t.amount, 0);
 
-    const totalExpense = monthTransactions
+    const totalExpense = transactions
       .filter(t => t.type === 'expense')
       .reduce((sum, t) => sum + t.amount, 0);
 
@@ -81,31 +48,36 @@ export default function FinancialDashboard() {
       totalIncome,
       totalExpense,
       balance: totalIncome - totalExpense,
-      transactions: monthTransactions
+      transactions
     });
   }, [transactions, selectedYear, selectedMonth]);
 
-  const handleAddTransaction = (transaction: Omit<Transaction, 'id'>) => {
-    const newTransaction: Transaction = {
-      ...transaction,
-      id: Date.now().toString()
-    };
-    setTransactions(prev => [...prev, newTransaction]);
-  };
-
-  const handleUpdateTransaction = (id: string, updates: Partial<Transaction>) => {
-    setTransactions(prev => 
-      prev.map(t => t.id === id ? { ...t, ...updates } : t)
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <Card className="w-96">
+          <CardContent className="flex items-center justify-center p-8">
+            <div className="flex items-center gap-3">
+              <Loader2 className="w-6 h-6 animate-spin" />
+              <span>Carregando dados financeiros...</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     );
-  };
-
-  const handleDeleteTransaction = (id: string) => {
-    setTransactions(prev => prev.filter(t => t.id !== id));
-  };
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 p-4">
       <div className="max-w-7xl mx-auto space-y-6">
+        {/* Error Alert */}
+        {error && (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
@@ -198,9 +170,9 @@ export default function FinancialDashboard() {
             <IncomeSection
               transactions={monthlyData?.transactions.filter(t => t.type === 'income') || []}
               categories={categories.filter(c => c.type === 'income')}
-              onAddTransaction={handleAddTransaction}
-              onUpdateTransaction={handleUpdateTransaction}
-              onDeleteTransaction={handleDeleteTransaction}
+              onAddTransaction={addTransaction}
+              onUpdateTransaction={updateTransaction}
+              onDeleteTransaction={deleteTransaction}
             />
           </TabsContent>
 
@@ -208,9 +180,9 @@ export default function FinancialDashboard() {
             <ExpenseSheet
               transactions={monthlyData?.transactions.filter(t => t.type === 'expense') || []}
               categories={categories.filter(c => c.type === 'expense')}
-              onAddTransaction={handleAddTransaction}
-              onUpdateTransaction={handleUpdateTransaction}
-              onDeleteTransaction={handleDeleteTransaction}
+              onAddTransaction={addTransaction}
+              onUpdateTransaction={updateTransaction}
+              onDeleteTransaction={deleteTransaction}
             />
           </TabsContent>
 
@@ -224,7 +196,6 @@ export default function FinancialDashboard() {
           <CategoryManager
             categories={categories}
             onClose={() => setShowCategoryManager(false)}
-            onUpdateCategories={setCategories}
           />
         )}
       </div>

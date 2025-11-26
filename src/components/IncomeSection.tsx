@@ -7,15 +7,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Plus, Edit, Trash2, TrendingUp } from 'lucide-react';
+import { Plus, Edit, Trash2, TrendingUp, Loader2 } from 'lucide-react';
 import { Transaction, Category } from '@/types/financial';
+import { toast } from 'sonner';
 
 interface IncomeSectionProps {
   transactions: Transaction[];
   categories: Category[];
-  onAddTransaction: (transaction: Omit<Transaction, 'id'>) => void;
-  onUpdateTransaction: (id: string, updates: Partial<Transaction>) => void;
-  onDeleteTransaction: (id: string) => void;
+  onAddTransaction: (transaction: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => Promise<Transaction>;
+  onUpdateTransaction: (id: string, updates: Partial<Transaction>) => Promise<Transaction>;
+  onDeleteTransaction: (id: string) => Promise<void>;
 }
 
 export default function IncomeSection({
@@ -27,6 +28,7 @@ export default function IncomeSection({
 }: IncomeSectionProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     amount: '',
     category_id: '',
@@ -34,26 +36,39 @@ export default function IncomeSection({
     date: new Date().toISOString().split('T')[0]
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!formData.amount || !formData.category_id || !formData.date) return;
-
-    const transactionData = {
-      type: 'income' as const,
-      amount: parseFloat(formData.amount),
-      category_id: formData.category_id,
-      description: formData.description,
-      date: formData.date
-    };
-
-    if (editingTransaction) {
-      onUpdateTransaction(editingTransaction.id, transactionData);
-    } else {
-      onAddTransaction(transactionData);
+    if (!formData.amount || !formData.category_id || !formData.date) {
+      toast.error('Por favor, preencha todos os campos obrigatórios');
+      return;
     }
 
-    resetForm();
+    try {
+      setSubmitting(true);
+
+      const transactionData = {
+        type: 'income' as const,
+        amount: parseFloat(formData.amount),
+        category_id: formData.category_id,
+        description: formData.description,
+        date: formData.date
+      };
+
+      if (editingTransaction) {
+        await onUpdateTransaction(editingTransaction.id, transactionData);
+        toast.success('Entrada atualizada com sucesso!');
+      } else {
+        await onAddTransaction(transactionData);
+        toast.success('Entrada adicionada com sucesso!');
+      }
+
+      resetForm();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar entrada');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetForm = () => {
@@ -76,6 +91,17 @@ export default function IncomeSection({
       date: transaction.date
     });
     setIsDialogOpen(true);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Tem certeza que deseja excluir esta entrada?')) return;
+    
+    try {
+      await onDeleteTransaction(id);
+      toast.success('Entrada excluída com sucesso!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao excluir entrada');
+    }
   };
 
   const getCategoryName = (categoryId: string) => {
@@ -126,7 +152,7 @@ export default function IncomeSection({
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <Label htmlFor="amount">Valor</Label>
+                <Label htmlFor="amount">Valor *</Label>
                 <Input
                   id="amount"
                   type="number"
@@ -135,12 +161,17 @@ export default function IncomeSection({
                   value={formData.amount}
                   onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                   required
+                  disabled={submitting}
                 />
               </div>
               
               <div>
-                <Label htmlFor="category">Categoria</Label>
-                <Select value={formData.category_id} onValueChange={(value) => setFormData({ ...formData, category_id: value })}>
+                <Label htmlFor="category">Categoria *</Label>
+                <Select 
+                  value={formData.category_id} 
+                  onValueChange={(value) => setFormData({ ...formData, category_id: value })}
+                  disabled={submitting}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Selecione uma categoria" />
                   </SelectTrigger>
@@ -161,13 +192,14 @@ export default function IncomeSection({
               </div>
 
               <div>
-                <Label htmlFor="date">Data</Label>
+                <Label htmlFor="date">Data *</Label>
                 <Input
                   id="date"
                   type="date"
                   value={formData.date}
                   onChange={(e) => setFormData({ ...formData, date: e.target.value })}
                   required
+                  disabled={submitting}
                 />
               </div>
 
@@ -178,14 +210,16 @@ export default function IncomeSection({
                   placeholder="Descrição da entrada (opcional)"
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  disabled={submitting}
                 />
               </div>
 
               <div className="flex gap-2">
-                <Button type="submit" className="flex-1">
+                <Button type="submit" className="flex-1" disabled={submitting}>
+                  {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                   {editingTransaction ? 'Atualizar' : 'Adicionar'}
                 </Button>
-                <Button type="button" variant="outline" onClick={resetForm}>
+                <Button type="button" variant="outline" onClick={resetForm} disabled={submitting}>
                   Cancelar
                 </Button>
               </div>
@@ -245,7 +279,7 @@ export default function IncomeSection({
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => onDeleteTransaction(transaction.id)}
+                          onClick={() => handleDelete(transaction.id)}
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>

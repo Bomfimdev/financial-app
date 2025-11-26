@@ -5,13 +5,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
-import { Plus, Edit, Trash2, X } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Plus, Edit, Trash2, X, AlertCircle, Loader2 } from 'lucide-react';
 import { Category } from '@/types/financial';
+import { useCategories } from '@/hooks/useCategories';
+import { toast } from 'sonner';
 
 interface CategoryManagerProps {
   categories: Category[];
   onClose: () => void;
-  onUpdateCategories: (categories: Category[]) => void;
 }
 
 const predefinedColors = [
@@ -21,37 +23,38 @@ const predefinedColors = [
   '#EC4899', '#F43F5E', '#64748B', '#6B7280', '#374151'
 ];
 
-export default function CategoryManager({ categories, onClose, onUpdateCategories }: CategoryManagerProps) {
+export default function CategoryManager({ categories, onClose }: CategoryManagerProps) {
+  const { addCategory, updateCategory, deleteCategory, loading, error } = useCategories();
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     type: 'expense' as 'income' | 'expense',
     color: '#3B82F6'
   });
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!formData.name.trim()) return;
 
-    if (editingCategory) {
-      // Update existing category
-      const updatedCategories = categories.map(cat =>
-        cat.id === editingCategory.id
-          ? { ...cat, ...formData }
-          : cat
-      );
-      onUpdateCategories(updatedCategories);
-    } else {
-      // Add new category
-      const newCategory: Category = {
-        id: Date.now().toString(),
-        ...formData
-      };
-      onUpdateCategories([...categories, newCategory]);
-    }
+    try {
+      setSubmitting(true);
+      
+      if (editingCategory) {
+        await updateCategory(editingCategory.id, formData);
+        toast.success('Categoria atualizada com sucesso!');
+      } else {
+        await addCategory(formData);
+        toast.success('Categoria adicionada com sucesso!');
+      }
 
-    resetForm();
+      resetForm();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar categoria');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetForm = () => {
@@ -72,9 +75,15 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
     });
   };
 
-  const handleDelete = (categoryId: string) => {
-    const updatedCategories = categories.filter(cat => cat.id !== categoryId);
-    onUpdateCategories(updatedCategories);
+  const handleDelete = async (categoryId: string) => {
+    if (!confirm('Tem certeza que deseja excluir esta categoria?')) return;
+    
+    try {
+      await deleteCategory(categoryId);
+      toast.success('Categoria excluída com sucesso!');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao excluir categoria');
+    }
   };
 
   const incomeCategories = categories.filter(c => c.type === 'income');
@@ -92,6 +101,13 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
           </DialogTitle>
         </DialogHeader>
 
+        {error && (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Form Section */}
           <div className="space-y-4">
@@ -108,6 +124,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Ex: Alimentação, Salário..."
                   required
+                  disabled={submitting}
                 />
               </div>
 
@@ -116,6 +133,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                 <Select 
                   value={formData.type} 
                   onValueChange={(value: 'income' | 'expense') => setFormData({ ...formData, type: value })}
+                  disabled={submitting}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -139,6 +157,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                       }`}
                       style={{ backgroundColor: color }}
                       onClick={() => setFormData({ ...formData, color })}
+                      disabled={submitting}
                     />
                   ))}
                 </div>
@@ -147,15 +166,17 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                   value={formData.color}
                   onChange={(e) => setFormData({ ...formData, color: e.target.value })}
                   className="mt-2 w-full h-10"
+                  disabled={submitting}
                 />
               </div>
 
               <div className="flex gap-2">
-                <Button type="submit" className="flex-1">
+                <Button type="submit" className="flex-1" disabled={submitting}>
+                  {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                   {editingCategory ? 'Atualizar' : 'Adicionar'}
                 </Button>
                 {editingCategory && (
-                  <Button type="button" variant="outline" onClick={resetForm}>
+                  <Button type="button" variant="outline" onClick={resetForm} disabled={submitting}>
                     Cancelar
                   </Button>
                 )}
@@ -166,6 +187,13 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
           {/* Categories List */}
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Categorias Existentes</h3>
+            
+            {loading && (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="w-6 h-6 animate-spin" />
+                <span className="ml-2">Carregando categorias...</span>
+              </div>
+            )}
             
             {/* Income Categories */}
             <div>
@@ -187,6 +215,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                             size="sm"
                             variant="ghost"
                             onClick={() => handleEdit(category)}
+                            disabled={submitting}
                           >
                             <Edit className="w-4 h-4" />
                           </Button>
@@ -194,6 +223,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                             size="sm"
                             variant="ghost"
                             onClick={() => handleDelete(category.id)}
+                            disabled={submitting}
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
@@ -202,7 +232,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                     </CardContent>
                   </Card>
                 ))}
-                {incomeCategories.length === 0 && (
+                {incomeCategories.length === 0 && !loading && (
                   <p className="text-gray-500 text-sm">Nenhuma categoria de receita</p>
                 )}
               </div>
@@ -228,6 +258,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                             size="sm"
                             variant="ghost"
                             onClick={() => handleEdit(category)}
+                            disabled={submitting}
                           >
                             <Edit className="w-4 h-4" />
                           </Button>
@@ -235,6 +266,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                             size="sm"
                             variant="ghost"
                             onClick={() => handleDelete(category.id)}
+                            disabled={submitting}
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>
@@ -243,7 +275,7 @@ export default function CategoryManager({ categories, onClose, onUpdateCategorie
                     </CardContent>
                   </Card>
                 ))}
-                {expenseCategories.length === 0 && (
+                {expenseCategories.length === 0 && !loading && (
                   <p className="text-gray-500 text-sm">Nenhuma categoria de despesa</p>
                 )}
               </div>
